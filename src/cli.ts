@@ -31,7 +31,6 @@ import {
   statusBadge,
   colorBySize,
 } from "./ui";
-import { ProgressiveDisplay } from "./progressive";
 
 type SharedOptions = {
   all?: boolean;
@@ -360,7 +359,6 @@ async function resolveInteractiveSelection(
   context: ExecutionContext,
   dangerousTargets: Set<string>
 ): Promise<InteractiveResult | null> {
-  // Skip progressive display, go straight to scanning with spinner
   const preview = await withSpinner(
     "Scanning caches",
     () => scanTargets(selectedTargets, {
@@ -478,7 +476,7 @@ program
       " - " +
       colors.dim("Universal development cache cleaner")
   )
-  .version("1.0.0", "-v, --version", "Display version number")
+  .version("1.0.1", "-v, --version", "Display version number")
   .addHelpText(
     "after",
     `
