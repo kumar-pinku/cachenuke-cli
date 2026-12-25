@@ -103,6 +103,25 @@ export interface CleanReport {
 const DEFAULT_TOP_ENTRIES = 5;
 export const FILE_COUNT_UNAVAILABLE = null;
 
+// Limits simultaneous fs operations to avoid EMFILE on large trees
+const CONCURRENCY_LIMIT = 32;
+
+async function pLimit<T>(tasks: Array<() => Promise<T>>, limit: number): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let next = 0;
+
+  async function worker(): Promise<void> {
+    while (next < tasks.length) {
+      const index = next++;
+      results[index] = await tasks[index]!();
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(limit, tasks.length) }, worker);
+  await Promise.all(workers);
+  return results;
+}
+
 function makeContext(cwd = process.cwd()): RuntimeContext {
   return {
     cwd,
@@ -165,12 +184,11 @@ function shouldExcludePath(targetPath: string, excludedPaths: string[], baseDir:
   });
 }
 
-async function pathExists(targetPath: string): Promise<boolean> {
+async function statOrNull(targetPath: string): Promise<import("node:fs").Stats | null> {
   try {
-    await fs.access(targetPath);
-    return true;
+    return await fs.lstat(targetPath);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -254,16 +272,10 @@ async function measurePathExact(targetPath: string): Promise<{
   files: number;
   errors: TargetError[];
 }> {
-  let stats;
+  const stats = await statOrNull(targetPath);
 
-  try {
-    stats = await fs.lstat(targetPath);
-  } catch (error) {
-    return {
-      bytes: 0,
-      files: 0,
-      errors: [captureError(error, targetPath)],
-    };
+  if (!stats) {
+    return { bytes: 0, files: 0, errors: [] };
   }
 
   if (stats.isSymbolicLink()) {
@@ -274,26 +286,26 @@ async function measurePathExact(targetPath: string): Promise<{
     return { bytes: stats.size, files: 1, errors: [] };
   }
 
-  let totalBytes = 0;
-  let totalFiles = 0;
-  const errors: TargetError[] = [];
-
   let children: Dirent[];
   try {
     children = await listChildren(targetPath);
   } catch (error) {
-    return {
-      bytes: 0,
-      files: 0,
-      errors: [captureError(error, targetPath)],
-    };
+    return { bytes: 0, files: 0, errors: [captureError(error, targetPath)] };
   }
 
-  for (const child of children) {
-    const childResult = await measurePathExact(path.join(targetPath, child.name));
-    totalBytes += childResult.bytes;
-    totalFiles += childResult.files;
-    errors.push(...childResult.errors);
+  const childResults = await pLimit(
+    children.map((child) => () => measurePathExact(path.join(targetPath, child.name))),
+    CONCURRENCY_LIMIT
+  );
+
+  let totalBytes = 0;
+  let totalFiles = 0;
+  const errors: TargetError[] = [];
+
+  for (const result of childResults) {
+    totalBytes += result.bytes;
+    totalFiles += result.files;
+    errors.push(...result.errors);
   }
 
   return { bytes: totalBytes, files: totalFiles, errors };
@@ -321,25 +333,40 @@ async function getDiskUsageFast(targetPath: string, platform: Platform): Promise
   return { bytes: exact.bytes, errors: exact.errors };
 }
 
-async function countFilesFast(targetPath: string, platform: Platform): Promise<{
-  files: number | null;
-  errors: TargetError[];
-}> {
-  if (platform === "darwin" || platform === "linux") {
-    const result = await runCommand("find", [targetPath, "-type", "f"]);
-    const files = result.stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    return {
-      files: files.length,
-      errors: parseCommandErrors(result.stderr),
-    };
+// Returns size-per-child in one `du` invocation instead of N separate ones.
+async function getDiskUsageFastBatch(
+  childPaths: string[],
+  platform: Platform
+): Promise<Map<string, number>> {
+  if (childPaths.length === 0) {
+    return new Map();
   }
 
-  const exact = await measurePathExact(targetPath);
-  return { files: exact.files, errors: exact.errors };
+  if (platform === "darwin" || platform === "linux") {
+    const result = await runCommand("du", ["-sk", ...childPaths]);
+    const sizeMap = new Map<string, number>();
+
+    for (const line of result.stdout.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const tabIdx = trimmed.indexOf("\t");
+      if (tabIdx === -1) continue;
+      const kb = Number.parseInt(trimmed.slice(0, tabIdx), 10);
+      const p = trimmed.slice(tabIdx + 1).trim();
+      if (p && Number.isFinite(kb)) {
+        sizeMap.set(p, kb * 1024);
+      }
+    }
+
+    return sizeMap;
+  }
+
+  // Windows: fall back to parallel exact measurement
+  const entries = await pLimit(
+    childPaths.map((p) => async () => ({ p, bytes: (await measurePathExact(p)).bytes })),
+    CONCURRENCY_LIMIT
+  );
+  return new Map(entries.map(({ p, bytes }) => [p, bytes]));
 }
 
 async function scanSinglePath(
@@ -347,7 +374,10 @@ async function scanSinglePath(
   context: RuntimeContext,
   options: Pick<ScanOptions, 'exactFiles' | 'topEntriesLimit' | 'excludedPaths'> & { exactFiles: boolean; topEntriesLimit: number; excludedPaths: string[] }
 ): Promise<ScanPath> {
-  if (!(await pathExists(targetPath))) {
+  // Single stat — avoids the access() + lstat() double syscall
+  const stats = await statOrNull(targetPath);
+
+  if (!stats) {
     return {
       path: targetPath,
       exists: false,
@@ -358,7 +388,6 @@ async function scanSinglePath(
     };
   }
 
-  const stats = await fs.lstat(targetPath);
   const exactInfo = options.exactFiles ? await measurePathExact(targetPath) : null;
   const fastInfo = options.exactFiles
     ? null
@@ -372,22 +401,38 @@ async function scanSinglePath(
   if (stats.isDirectory()) {
     try {
       const children = await listChildren(targetPath);
-      for (const child of children) {
-        const childPath = path.join(targetPath, child.name);
-        const childExact = options.exactFiles ? await measurePathExact(childPath) : null;
-        const childFast = options.exactFiles
-          ? null
-          : await getDiskUsageFast(childPath, context.platform);
-        const childBytes = childExact ? childExact.bytes : childFast?.bytes ?? 0;
-        const childFiles = childExact ? childExact.files : FILE_COUNT_UNAVAILABLE;
+      const childPaths = children.map((child) => path.join(targetPath, child.name));
 
-        topEntries.push({
-          name: child.name,
-          path: childPath,
-          bytes: childBytes,
-          files: childFiles,
-          kind: child.isDirectory() ? "directory" : "file",
-        });
+      if (options.exactFiles) {
+        // Parallel exact measurement
+        const childResults = await pLimit(
+          childPaths.map((childPath) => () => measurePathExact(childPath)),
+          CONCURRENCY_LIMIT
+        );
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i]!;
+          const result = childResults[i]!;
+          topEntries.push({
+            name: child.name,
+            path: childPaths[i]!,
+            bytes: result.bytes,
+            files: result.files,
+            kind: child.isDirectory() ? "directory" : "file",
+          });
+        }
+      } else {
+        // Single `du` call covers all children at once
+        const sizeMap = await getDiskUsageFastBatch(childPaths, context.platform);
+        for (const child of children) {
+          const childPath = path.join(targetPath, child.name);
+          topEntries.push({
+            name: child.name,
+            path: childPath,
+            bytes: sizeMap.get(childPath) ?? 0,
+            files: FILE_COUNT_UNAVAILABLE,
+            kind: child.isDirectory() ? "directory" : "file",
+          });
+        }
       }
     } catch (error) {
       pathErrors.push(captureError(error, targetPath));
@@ -407,8 +452,6 @@ async function scanSinglePath(
 }
 
 async function discoverWorkspaceArtifacts(context: RuntimeContext): Promise<string[]> {
-  const queue: Array<{ dir: string; depth: number }> = [{ dir: context.cwd, depth: 0 }];
-  const results = new Set<string>();
   const knownDirectoryNames = new Set([
     ".next",
     ".nuxt",
@@ -427,57 +470,69 @@ async function discoverWorkspaceArtifacts(context: RuntimeContext): Promise<stri
     ".vscode",
   ]);
   const maxDepth = 4;
+  const results = new Set<string>();
 
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (!current) {
-      continue;
-    }
+  // Process each BFS level in parallel — all dirs at the same depth read concurrently
+  let currentLevel: Array<{ dir: string; depth: number }> = [{ dir: context.cwd, depth: 0 }];
 
-    let entries: Dirent[];
-    try {
-      entries = await listChildren(current.dir);
-    } catch {
-      continue;
-    }
+  while (currentLevel.length > 0) {
+    const nextLevel: Array<{ dir: string; depth: number }> = [];
 
-    for (const entry of entries) {
-      const entryPath = path.join(current.dir, entry.name);
+    await pLimit(
+      currentLevel.map(({ dir, depth }) => async () => {
+        let entries: Dirent[];
+        try {
+          entries = await listChildren(dir);
+        } catch {
+          return;
+        }
 
-      if (entry.isDirectory()) {
-        if (entry.name === "node_modules") {
-          const nodeCache = path.join(entryPath, ".cache");
-          if (await pathExists(nodeCache)) {
-            results.add(nodeCache);
+        const subChecks: Array<Promise<void>> = [];
+
+        for (const entry of entries) {
+          const entryPath = path.join(dir, entry.name);
+
+          if (entry.isDirectory()) {
+            if (entry.name === "node_modules") {
+              const nodeCache = path.join(entryPath, ".cache");
+              subChecks.push(
+                statOrNull(nodeCache).then((s) => { if (s) results.add(nodeCache); })
+              );
+              continue;
+            }
+
+            if (knownDirectoryNames.has(entry.name)) {
+              results.add(entryPath);
+            }
+
+            if (entry.name === ".angular") {
+              const angularCache = path.join(entryPath, "cache");
+              subChecks.push(
+                statOrNull(angularCache).then((s) => { if (s) results.add(angularCache); })
+              );
+            }
+
+            if (depth < maxDepth && !skipDirectories.has(entry.name)) {
+              nextLevel.push({ dir: entryPath, depth: depth + 1 });
+            }
+          } else if (knownFileNames.has(entry.name)) {
+            results.add(entryPath);
           }
-          continue;
         }
 
-        if (knownDirectoryNames.has(entry.name)) {
-          results.add(entryPath);
-        }
+        await Promise.all(subChecks);
+      }),
+      CONCURRENCY_LIMIT
+    );
 
-        if (entry.name === ".angular") {
-          const angularCache = path.join(entryPath, "cache");
-          if (await pathExists(angularCache)) {
-            results.add(angularCache);
-          }
-        }
-
-        if (current.depth < maxDepth && !skipDirectories.has(entry.name)) {
-          queue.push({ dir: entryPath, depth: current.depth + 1 });
-        }
-      } else if (knownFileNames.has(entry.name)) {
-        results.add(entryPath);
-      }
-    }
+    currentLevel = nextLevel;
   }
 
   return [...results];
 }
 
 async function resolveFirefoxCaches(baseDir: string): Promise<string[]> {
-  if (!(await pathExists(baseDir))) {
+  if (!(await statOrNull(baseDir))) {
     return [];
   }
 
@@ -984,69 +1039,79 @@ export async function scanTargets(targets?: string[], options: ScanOptions = {},
     onTargetScanned: options.onTargetScanned,
   };
 
-  const results: ScanTargetResult[] = [];
+  // Scan all targets in parallel — each target runs concurrently
+  const results = await pLimit(
+    resolvedTargetKeys.map((key) => async () => {
+      const definition = TARGET_MAP.get(key);
+      if (!definition) return null;
 
-  for (const key of resolvedTargetKeys) {
-    const definition = TARGET_MAP.get(key);
-    if (!definition) {
-      continue;
-    }
+      const paths = (await resolveTargetPaths(definition, context)).filter(
+        (targetPath) =>
+          !shouldExcludePath(targetPath, normalizedOptions.excludedPaths, context.cwd)
+      );
 
-    const paths = (await resolveTargetPaths(definition, context)).filter(
-      (targetPath) =>
-        !shouldExcludePath(targetPath, normalizedOptions.excludedPaths, context.cwd)
-    );
-    const scannedPaths: ScanPath[] = [];
-    let totalBytes = 0;
-    let totalFiles = 0;
-    let fileCountsAvailable = normalizedOptions.exactFiles;
-    let missingPaths = 0;
-    const errors: TargetError[] = [];
+      // Scan all paths within a target in parallel too
+      const scannedPaths = await pLimit(
+        paths.map((targetPath) => () =>
+          scanSinglePath(targetPath, context, {
+            exactFiles: normalizedOptions.exactFiles,
+            excludedPaths: normalizedOptions.excludedPaths,
+            topEntriesLimit: normalizedOptions.topEntriesLimit,
+          })
+        ),
+        CONCURRENCY_LIMIT
+      );
 
-    for (const targetPath of paths) {
-      const scannedPath = await scanSinglePath(targetPath, context, {
-        exactFiles: normalizedOptions.exactFiles,
-        excludedPaths: normalizedOptions.excludedPaths,
-        topEntriesLimit: normalizedOptions.topEntriesLimit,
-      });
-      scannedPaths.push(scannedPath);
-      totalBytes += scannedPath.bytes;
+      let totalBytes = 0;
+      let totalFiles = 0;
+      let fileCountsAvailable = normalizedOptions.exactFiles;
+      let missingPaths = 0;
+      const errors: TargetError[] = [];
 
-      if (typeof scannedPath.files === "number") {
-        totalFiles += scannedPath.files;
-      } else {
-        fileCountsAvailable = false;
+      for (const scannedPath of scannedPaths) {
+        totalBytes += scannedPath.bytes;
+
+        if (typeof scannedPath.files === "number") {
+          totalFiles += scannedPath.files;
+        } else {
+          fileCountsAvailable = false;
+        }
+
+        if (!scannedPath.exists) missingPaths += 1;
+        errors.push(...scannedPath.errors);
       }
 
-      if (!scannedPath.exists) {
-        missingPaths += 1;
+      const targetResult: ScanTargetResult = {
+        key: definition.key,
+        label: definition.label,
+        description: definition.description,
+        totalBytes,
+        totalFiles: fileCountsAvailable ? totalFiles : FILE_COUNT_UNAVAILABLE,
+        reclaimable: totalBytes,
+        missingPaths,
+        pathCount: paths.length,
+        paths: scannedPaths,
+        errors,
+      };
+
+      if (normalizedOptions.onTargetScanned) {
+        normalizedOptions.onTargetScanned(targetResult);
       }
 
-      errors.push(...scannedPath.errors);
-    }
+      return targetResult;
+    }),
+    CONCURRENCY_LIMIT
+  );
 
-    const targetResult: ScanTargetResult = {
-      key: definition.key,
-      label: definition.label,
-      description: definition.description,
-      totalBytes,
-      totalFiles: fileCountsAvailable ? totalFiles : FILE_COUNT_UNAVAILABLE,
-      reclaimable: totalBytes,
-      missingPaths,
-      pathCount: paths.length,
-      paths: scannedPaths,
-      errors,
-    };
+  const filteredResults = results.filter((r): r is ScanTargetResult => r !== null);
 
-    results.push(targetResult);
+  // Restore original key order (Promise.all preserves index order, but be explicit)
+  const resultMap = new Map(filteredResults.map((r) => [r.key, r]));
+  const orderedResults = resolvedTargetKeys
+    .map((key) => resultMap.get(key))
+    .filter((r): r is ScanTargetResult => r !== undefined);
 
-    // Call progressive callback if provided
-    if (normalizedOptions.onTargetScanned) {
-      normalizedOptions.onTargetScanned(targetResult);
-    }
-  }
-
-  const totals = results.reduce(
+  const totals = orderedResults.reduce(
     (accumulator, target) => {
       accumulator.bytes += target.totalBytes;
       accumulator.reclaimable += target.reclaimable;
@@ -1071,7 +1136,7 @@ export async function scanTargets(targets?: string[], options: ScanOptions = {},
   return {
     scannedAt: new Date().toISOString(),
     mode: normalizedOptions.exactFiles ? "exact" : "fast",
-    targets: results,
+    targets: orderedResults,
     totals,
   };
 }
