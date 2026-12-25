@@ -1,6 +1,5 @@
 import ora, { Ora } from "ora";
 import chalk from "chalk";
-import cliProgress from "cli-progress";
 import logSymbols from "log-symbols";
 import Table from "cli-table3";
 
@@ -9,11 +8,6 @@ export interface SpinnerOptions {
   enabled?: boolean;
 }
 
-export interface ProgressBarOptions {
-  total: number;
-  format?: string;
-  enabled?: boolean;
-}
 
 let colorEnabled = true;
 
@@ -42,12 +36,12 @@ export const colors = {
   cyanBright: (text: string) => (colorEnabled ? chalk.cyanBright(text) : text),
 };
 
-// Symbols
+// Symbols — evaluated dynamically so setColorEnabled takes effect
 export const symbols = {
-  success: colorEnabled ? logSymbols.success : "✓",
-  error: colorEnabled ? logSymbols.error : "✖",
-  warning: colorEnabled ? logSymbols.warning : "⚠",
-  info: colorEnabled ? logSymbols.info : "ℹ",
+  get success() { return colorEnabled ? logSymbols.success : "✓"; },
+  get error()   { return colorEnabled ? logSymbols.error   : "✖"; },
+  get warning() { return colorEnabled ? logSymbols.warning : "⚠"; },
+  get info()    { return colorEnabled ? logSymbols.info    : "ℹ"; },
 };
 
 // Enhanced spinner
@@ -85,30 +79,6 @@ export async function withSpinner<T>(
     }
     throw error;
   }
-}
-
-// Progress bar
-export function createProgressBar(
-  options: ProgressBarOptions
-): cliProgress.SingleBar | null {
-  if (!process.stdout.isTTY || !colorEnabled || options.enabled === false) {
-    return null;
-  }
-
-  const bar = new cliProgress.SingleBar(
-    {
-      format:
-        options.format ||
-        `${colors.cyan("{bar}")} | {percentage}% | {value}/{total} items`,
-      barCompleteChar: "\u2588",
-      barIncompleteChar: "\u2591",
-      hideCursor: true,
-    },
-    cliProgress.Presets.shades_classic
-  );
-
-  bar.start(options.total, 0);
-  return bar;
 }
 
 // Table creation
