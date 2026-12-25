@@ -1,6 +1,6 @@
 {
   "name": "cachenuke",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "🧹 Universal development cache cleaner with beautiful interactive UI. Clean npm, pnpm, yarn, workspace builds, and 20+ other caches with one command.",
   "main": "dist/core.js",
   "types": "dist/core.d.ts",
