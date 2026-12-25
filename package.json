@@ -51,14 +51,12 @@
   "type": "commonjs",
   "dependencies": {
     "chalk": "^5.6.2",
-    "cli-progress": "^3.12.0",
     "cli-table3": "^0.6.5",
     "commander": "^14.0.3",
     "log-symbols": "^7.0.1",
     "ora": "^9.3.0"
   },
   "devDependencies": {
-    "@types/cli-progress": "^3.11.6",
     "@types/node": "^24.9.1",
     "typescript": "^5.9.3"
   }
