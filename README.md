@@ -4,6 +4,10 @@
 
 Stop wasting time debugging stale caches. Clean npm, pnpm, yarn, workspace builds, and 20+ other development caches with a single command.
 
+## Preview
+
+![CacheNuke demo](https://raw.githubusercontent.com/kumar-pinku/cachenuke-cli/main/assets/demo.svg)
+
 ## Features
 
 ✨ **Beautiful Interactive UI** - Full keyboard navigation with live preview

@@ -1,0 +1,370 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="1000" height="620">
+<defs>
+<style>
+  * { font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace; }
+
+  /*
+   * SINGLE 12s TIMELINE — tight loop, no dead time at end
+   * Percentages = time / 12  (1s = 8.333%)
+   *
+   *  0.0 –  1.6s  Phase 1: scan command + spinner
+   *  1.6 –  8.0s  Phase 2: interactive table + cursor nav
+   *  8.0 –  9.0s  Phase 3: cleaning spinner
+   *  9.0 – 11.0s  Phase 4: done results
+   * 11.0 – 12.0s  Fade to black (brief pause before loop)
+   */
+
+  /* ── Phase 1: snap on at 0%, snap off at 13.33% (1.6s) ── */
+  @keyframes p1 {
+    0%      { opacity: 1; }
+    13.32%  { opacity: 1; }
+    13.33%  { opacity: 0; }
+    100%    { opacity: 0; }
+  }
+  /* ── Phase 2: snap on at 13.33% (1.6s), fade out 66.67%→68% (8.0→8.16s) ── */
+  @keyframes p2 {
+    0%      { opacity: 0; }
+    13.32%  { opacity: 0; }
+    13.33%  { opacity: 1; }
+    66.66%  { opacity: 1; }
+    66.67%  { opacity: 0; }
+    100%    { opacity: 0; }
+  }
+  /* ── Phase 3: snap on 66.67% (8.0s), snap off 75% (9.0s) ── */
+  @keyframes p3 {
+    0%      { opacity: 0; }
+    66.66%  { opacity: 0; }
+    66.67%  { opacity: 1; }
+    74.99%  { opacity: 1; }
+    75%     { opacity: 0; }
+    100%    { opacity: 0; }
+  }
+  /* ── Phase 4: snap on 75% (9.0s), snap off 91.67% (11.0s) ── */
+  @keyframes p4 {
+    0%      { opacity: 0; }
+    74.99%  { opacity: 0; }
+    75%     { opacity: 1; }
+    91.66%  { opacity: 1; }
+    91.67%  { opacity: 0; }
+    100%    { opacity: 0; }
+  }
+
+  #phase1 { animation: p1 12s step-end infinite; }
+  #phase2 { animation: p2 12s step-end infinite; }
+  #phase3 { animation: p3 12s step-end infinite; }
+  #phase4 { animation: p4 12s step-end infinite; }
+
+  /* ─────────────────────────────────────
+     Phase 1 internals — typed chars
+     12s base. Each char 0.08s = 0.667% apart, starting t=0.05s=0.417%
+     Chars stay visible; phase1 wrapper hides all after 1.6s
+  ───────────────────────────────────── */
+  @keyframes ci00 { 0%{opacity:0}  0.41%{opacity:0}  0.42%{opacity:1} 100%{opacity:1} }
+  @keyframes ci01 { 0%{opacity:0}  1.08%{opacity:0}  1.09%{opacity:1} 100%{opacity:1} }
+  @keyframes ci02 { 0%{opacity:0}  1.74%{opacity:0}  1.75%{opacity:1} 100%{opacity:1} }
+  @keyframes ci03 { 0%{opacity:0}  2.41%{opacity:0}  2.42%{opacity:1} 100%{opacity:1} }
+  @keyframes ci04 { 0%{opacity:0}  3.08%{opacity:0}  3.09%{opacity:1} 100%{opacity:1} }
+  @keyframes ci05 { 0%{opacity:0}  3.74%{opacity:0}  3.75%{opacity:1} 100%{opacity:1} }
+  @keyframes ci06 { 0%{opacity:0}  4.41%{opacity:0}  4.42%{opacity:1} 100%{opacity:1} }
+  @keyframes ci07 { 0%{opacity:0}  5.08%{opacity:0}  5.09%{opacity:1} 100%{opacity:1} }
+  @keyframes ci08 { 0%{opacity:0}  5.74%{opacity:0}  5.75%{opacity:1} 100%{opacity:1} }
+  @keyframes ci09 { 0%{opacity:0}  6.41%{opacity:0}  6.42%{opacity:1} 100%{opacity:1} }
+  @keyframes ci10 { 0%{opacity:0}  7.08%{opacity:0}  7.09%{opacity:1} 100%{opacity:1} }
+  @keyframes ci11 { 0%{opacity:0}  7.74%{opacity:0}  7.75%{opacity:1} 100%{opacity:1} }
+  @keyframes ci12 { 0%{opacity:0}  8.41%{opacity:0}  8.42%{opacity:1} 100%{opacity:1} }
+  @keyframes ci13 { 0%{opacity:0}  9.08%{opacity:0}  9.09%{opacity:1} 100%{opacity:1} }
+
+  .c00{animation:ci00 12s step-end infinite}
+  .c01{animation:ci01 12s step-end infinite}
+  .c02{animation:ci02 12s step-end infinite}
+  .c03{animation:ci03 12s step-end infinite}
+  .c04{animation:ci04 12s step-end infinite}
+  .c05{animation:ci05 12s step-end infinite}
+  .c06{animation:ci06 12s step-end infinite}
+  .c07{animation:ci07 12s step-end infinite}
+  .c08{animation:ci08 12s step-end infinite}
+  .c09{animation:ci09 12s step-end infinite}
+  .c10{animation:ci10 12s step-end infinite}
+  .c11{animation:ci11 12s step-end infinite}
+  .c12{animation:ci12 12s step-end infinite}
+  .c13{animation:ci13 12s step-end infinite}
+
+  /*
+   * All % = time/12s
+   *
+   * Phase 1: 0–1.6s   = 0–13.33%
+   * Phase 2: 1.6–8.0s = 13.33–66.67%
+   * Phase 3: 8.0–9.0s = 66.67–75%
+   * Phase 4: 9.0–11.0s= 75–91.67%
+   * Black:  11.0–12.0s= 91.67–100%
+   *
+   * Scan spinner: 9 frames × 0.12s starting 0.85s = 7.08%
+   *   frame step = 0.12/12 = 1.0%
+   * Phase 2 rows: header at 1.75s=14.58%, rows 0.07s=0.583% apart from 1.83s=15.25%
+   * Cursors:  npm 3.0s(25%)→4.5s(37.5%), pnpm 4.5s(37.5%)→6.0s(50%), gradle 6.0s(50%)→7.8s(65%), hint 7.5s(62.5%)→8.0s(66.67%)
+   * Clean spinner: 8 frames × 0.12s from 8.0s=66.67%, step=1.0%
+   * Done rows: 9.1s(75.83%)→9.2s(76.67%)→9.3s(77.5%) cascade, hold to 10.8s(90%), snap off 11.0s(91.67%)
+   */
+
+  /* ── Scan spinner: 9 frames, each 1% wide, start 7.08% ── */
+  @keyframes sp0 { 0%{opacity:0} 7.08%{opacity:0} 7.09%{opacity:1} 8.08%{opacity:0} 100%{opacity:0} }
+  @keyframes sp1 { 0%{opacity:0} 8.08%{opacity:0} 8.09%{opacity:1} 9.08%{opacity:0} 100%{opacity:0} }
+  @keyframes sp2 { 0%{opacity:0} 9.08%{opacity:0} 9.09%{opacity:1} 10.08%{opacity:0} 100%{opacity:0} }
+  @keyframes sp3 { 0%{opacity:0} 10.08%{opacity:0} 10.09%{opacity:1} 11.08%{opacity:0} 100%{opacity:0} }
+  @keyframes sp4 { 0%{opacity:0} 11.08%{opacity:0} 11.09%{opacity:1} 12.08%{opacity:0} 100%{opacity:0} }
+  @keyframes sp5 { 0%{opacity:0} 12.08%{opacity:0} 12.09%{opacity:1} 13.08%{opacity:0} 100%{opacity:0} }
+  @keyframes sp6 { 0%{opacity:0} 13.08%{opacity:0} 13.09%{opacity:1} 13.33%{opacity:0} 100%{opacity:0} }
+  @keyframes sp7 { 0%{opacity:0} 100%{opacity:0} }
+  @keyframes sp8 { 0%{opacity:0} 100%{opacity:0} }
+
+  .sp0{animation:sp0 12s step-end infinite}
+  .sp1{animation:sp1 12s step-end infinite}
+  .sp2{animation:sp2 12s step-end infinite}
+  .sp3{animation:sp3 12s step-end infinite}
+  .sp4{animation:sp4 12s step-end infinite}
+  .sp5{animation:sp5 12s step-end infinite}
+  .sp6{animation:sp6 12s step-end infinite}
+  .sp7{animation:sp7 12s step-end infinite}
+  .sp8{animation:sp8 12s step-end infinite}
+
+  /* ── Phase 2 rows: header 14.58%, rows 0.583% apart, all gone at 66.67% ── */
+  @keyframes th  { 0%{opacity:0} 14.58%{opacity:0} 14.59%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r01 { 0%{opacity:0} 15.25%{opacity:0} 15.26%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r02 { 0%{opacity:0} 15.83%{opacity:0} 15.84%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r03 { 0%{opacity:0} 16.42%{opacity:0} 16.43%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r04 { 0%{opacity:0} 17.00%{opacity:0} 17.01%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r05 { 0%{opacity:0} 17.58%{opacity:0} 17.59%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r06 { 0%{opacity:0} 18.17%{opacity:0} 18.18%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r07 { 0%{opacity:0} 18.75%{opacity:0} 18.76%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r08 { 0%{opacity:0} 19.33%{opacity:0} 19.34%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r09 { 0%{opacity:0} 19.92%{opacity:0} 19.93%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r10 { 0%{opacity:0} 20.50%{opacity:0} 20.51%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r11 { 0%{opacity:0} 21.08%{opacity:0} 21.09%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r12 { 0%{opacity:0} 21.67%{opacity:0} 21.68%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r13 { 0%{opacity:0} 22.25%{opacity:0} 22.26%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r14 { 0%{opacity:0} 22.83%{opacity:0} 22.84%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r15 { 0%{opacity:0} 23.42%{opacity:0} 23.43%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes r16 { 0%{opacity:0} 24.00%{opacity:0} 24.01%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes rmore{0%{opacity:0} 24.58%{opacity:0} 24.59%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+  @keyframes ftr { 0%{opacity:0} 25.17%{opacity:0} 25.18%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+
+  .th  {animation:th   12s step-end infinite}
+  .r01 {animation:r01  12s step-end infinite}
+  .r02 {animation:r02  12s step-end infinite}
+  .r03 {animation:r03  12s step-end infinite}
+  .r04 {animation:r04  12s step-end infinite}
+  .r05 {animation:r05  12s step-end infinite}
+  .r06 {animation:r06  12s step-end infinite}
+  .r07 {animation:r07  12s step-end infinite}
+  .r08 {animation:r08  12s step-end infinite}
+  .r09 {animation:r09  12s step-end infinite}
+  .r10 {animation:r10  12s step-end infinite}
+  .r11 {animation:r11  12s step-end infinite}
+  .r12 {animation:r12  12s step-end infinite}
+  .r13 {animation:r13  12s step-end infinite}
+  .r14 {animation:r14  12s step-end infinite}
+  .r15 {animation:r15  12s step-end infinite}
+  .r16 {animation:r16  12s step-end infinite}
+  .rmore{animation:rmore 12s step-end infinite}
+  .ftr {animation:ftr  12s step-end infinite}
+
+  /* ── Cursor nav (step-end, hard cuts):
+     npm:    3.0s(25%)   → 4.5s(37.5%)
+     pnpm:   4.5s(37.5%) → 6.0s(50%)
+     gradle: 6.0s(50%)   → 7.8s(65%)
+     hint:   7.5s(62.5%) → 8.0s(66.67%) ── */
+  @keyframes hl1  { 0%{opacity:0} 24.99%{opacity:0} 25%{opacity:1} 37.49%{opacity:1} 37.5%{opacity:0} 100%{opacity:0} }
+  @keyframes hl3  { 0%{opacity:0} 37.49%{opacity:0} 37.5%{opacity:1} 49.99%{opacity:1} 50%{opacity:0} 100%{opacity:0} }
+  @keyframes hl10 { 0%{opacity:0} 49.99%{opacity:0} 50%{opacity:1} 64.99%{opacity:1} 65%{opacity:0} 100%{opacity:0} }
+  @keyframes hint { 0%{opacity:0} 62.49%{opacity:0} 62.5%{opacity:1} 66.66%{opacity:1} 66.67%{opacity:0} 100%{opacity:0} }
+
+  .hl1  {animation:hl1  12s step-end infinite}
+  .ar1  {animation:hl1  12s step-end infinite}
+  .dp1  {animation:hl1  12s step-end infinite}
+  .hl3  {animation:hl3  12s step-end infinite}
+  .ar3  {animation:hl3  12s step-end infinite}
+  .dp3  {animation:hl3  12s step-end infinite}
+  .hl10 {animation:hl10 12s step-end infinite}
+  .ar10 {animation:hl10 12s step-end infinite}
+  .dp10 {animation:hl10 12s step-end infinite}
+  .hint {animation:hint 12s step-end infinite}
+
+  /* ── Clean spinner: 8 frames × 1% from 66.67% (8.0s) ── */
+  @keyframes cs0 { 0%{opacity:0} 66.67%{opacity:0} 66.68%{opacity:1} 67.67%{opacity:0} 100%{opacity:0} }
+  @keyframes cs1 { 0%{opacity:0} 67.67%{opacity:0} 67.68%{opacity:1} 68.67%{opacity:0} 100%{opacity:0} }
+  @keyframes cs2 { 0%{opacity:0} 68.67%{opacity:0} 68.68%{opacity:1} 69.67%{opacity:0} 100%{opacity:0} }
+  @keyframes cs3 { 0%{opacity:0} 69.67%{opacity:0} 69.68%{opacity:1} 70.67%{opacity:0} 100%{opacity:0} }
+  @keyframes cs4 { 0%{opacity:0} 70.67%{opacity:0} 70.68%{opacity:1} 71.67%{opacity:0} 100%{opacity:0} }
+  @keyframes cs5 { 0%{opacity:0} 71.67%{opacity:0} 71.68%{opacity:1} 72.67%{opacity:0} 100%{opacity:0} }
+  @keyframes cs6 { 0%{opacity:0} 72.67%{opacity:0} 72.68%{opacity:1} 73.67%{opacity:0} 100%{opacity:0} }
+  @keyframes cs7 { 0%{opacity:0} 73.67%{opacity:0} 73.68%{opacity:1} 74.99%{opacity:0} 100%{opacity:0} }
+
+  .cs0{animation:cs0 12s step-end infinite}
+  .cs1{animation:cs1 12s step-end infinite}
+  .cs2{animation:cs2 12s step-end infinite}
+  .cs3{animation:cs3 12s step-end infinite}
+  .cs4{animation:cs4 12s step-end infinite}
+  .cs5{animation:cs5 12s step-end infinite}
+  .cs6{animation:cs6 12s step-end infinite}
+  .cs7{animation:cs7 12s step-end infinite}
+
+  /* ── Done rows: cascade from 9.1s(75.83%), hold to 10.8s(90%), snap off 91.67% ── */
+  @keyframes dr1 { 0%{opacity:0} 75.83%{opacity:0} 75.84%{opacity:1} 90.99%{opacity:1} 91%{opacity:0} 100%{opacity:0} }
+  @keyframes dr2 { 0%{opacity:0} 76.67%{opacity:0} 76.68%{opacity:1} 90.99%{opacity:1} 91%{opacity:0} 100%{opacity:0} }
+  @keyframes dr3 { 0%{opacity:0} 77.50%{opacity:0} 77.51%{opacity:1} 90.99%{opacity:1} 91%{opacity:0} 100%{opacity:0} }
+  @keyframes drs { 0%{opacity:0} 79.17%{opacity:0} 79.18%{opacity:1} 90.99%{opacity:1} 91%{opacity:0} 100%{opacity:0} }
+
+  .done-r1 {animation:dr1 12s step-end infinite}
+  .done-r2 {animation:dr2 12s step-end infinite}
+  .done-r3 {animation:dr3 12s step-end infinite}
+  .done-sum{animation:drs 12s step-end infinite}
+
+</style>
+</defs>
+
+<!-- clip to content area so sweep bar doesn't bleed outside terminal -->
+<defs>
+  <clipPath id="content-clip">
+    <rect x="0" y="36" width="1000" height="584"/>
+  </clipPath>
+</defs>
+
+<!-- window bg -->
+<rect width="1000" height="620" rx="12" fill="#0d0d0d"/>
+<!-- title bar -->
+<rect width="1000" height="36" rx="12" fill="#1c1c1c"/>
+<rect y="26" width="1000" height="10" fill="#1c1c1c"/>
+<circle cx="22" cy="18" r="6" fill="#ff5f57"/>
+<circle cx="42" cy="18" r="6" fill="#ffbd2e"/>
+<circle cx="62" cy="18" r="6" fill="#28c840"/>
+<text x="500" y="22" text-anchor="middle" fill="#555" font-size="12">zsh — cachenuke</text>
+
+<!-- ══ PHASE 1: command + scan spinner ══ -->
+<g id="phase1" fill="#e6edf3">
+  <text x="20" y="72" fill="#3fb950" font-size="14">❯</text>
+  <text x="36" y="72" font-size="14" font-weight="bold">
+    <tspan class="c00">c</tspan><tspan class="c01">a</tspan><tspan class="c02">c</tspan><tspan class="c03">h</tspan><tspan class="c04">e</tspan><tspan class="c05">n</tspan><tspan class="c06">u</tspan><tspan class="c07">k</tspan><tspan class="c08">e</tspan><tspan class="c09"> </tspan><tspan class="c10">s</tspan><tspan class="c11">c</tspan><tspan class="c12">a</tspan><tspan class="c13">n</tspan>
+  </text>
+  <text x="20" y="96" font-size="14" class="sp0">⠋ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp1">⠙ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp2">⠹ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp3">⠸ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp4">⠼ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp5">⠴ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp6">⠦ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp7">⠧ Scanning caches</text>
+  <text x="20" y="96" font-size="14" class="sp8">⠇ Scanning caches</text>
+</g>
+
+<!-- ══ PHASE 2: interactive table ══ -->
+<g id="phase2">
+  <text x="20" y="58" fill="#ffffff" font-size="15" font-weight="bold">CacheNuke Interactive Scan</text>
+  <text x="20" y="76" fill="#aaaaaa" font-size="13">Browse detected caches and their sizes.</text>
+
+  <g class="th" font-size="13" font-weight="bold" fill="#00d7ff">
+    <text x="20"  y="106">#</text>
+    <text x="58"  y="106">Target</text>
+    <text x="568" y="106">Size</text>
+    <text x="658" y="106">Files</text>
+    <text x="742" y="106">Paths</text>
+    <text x="815" y="106">Status</text>
+    <line x1="20" y1="112" x2="950" y2="112" stroke="#2a2a2a" stroke-width="1" fill="none"/>
+  </g>
+
+  <rect class="hl1"  x="12" y="115" width="938" height="20" rx="2" fill="#0d2a0d"/>
+  <rect class="hl3"  x="12" y="155" width="938" height="20" rx="2" fill="#0d2a0d"/>
+  <rect class="hl10" x="12" y="275" width="938" height="20" rx="2" fill="#0d2a0d"/>
+  <text x="5" y="130" fill="#00d7ff" font-size="14" class="ar1">›</text>
+  <text x="5" y="170" fill="#00d7ff" font-size="14" class="ar3">›</text>
+  <text x="5" y="290" fill="#00d7ff" font-size="14" class="ar10">›</text>
+
+  <g font-size="13">
+    <g class="r01"><text x="20" y="130" fill="#fff">1</text><text x="58" y="130" fill="#fff" font-weight="bold">npm cache</text><text x="620" y="130" fill="#fff" text-anchor="end">836 MB</text><text x="706" y="130" fill="#888" text-anchor="end">n/a</text><text x="785" y="130" fill="#888" text-anchor="end">1</text><rect x="813" y="118" width="58" height="16" rx="2" fill="#7a7a00"/><text x="842" y="130" fill="#ffff00" font-weight="bold" text-anchor="middle" font-size="11">WARN</text></g>
+    <g class="r02"><text x="20" y="150" fill="#555">2</text><text x="58" y="150" fill="#555">Yarn cache</text><text x="620" y="150" fill="#555" text-anchor="end">0 B</text><text x="706" y="150" fill="#555" text-anchor="end">n/a</text><text x="785" y="150" fill="#555" text-anchor="end">2</text><rect x="813" y="138" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="150" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r03"><text x="20" y="170" fill="#fff">3</text><text x="58" y="170" fill="#fff">pnpm store</text><text x="620" y="170" fill="#fff" text-anchor="end">556 MB</text><text x="706" y="170" fill="#888" text-anchor="end">n/a</text><text x="785" y="170" fill="#888" text-anchor="end">2</text><rect x="813" y="158" width="58" height="16" rx="2" fill="#7a7a00"/><text x="842" y="170" fill="#ffff00" font-weight="bold" text-anchor="middle" font-size="11">WARN</text></g>
+    <g class="r04"><text x="20" y="190" fill="#555">4</text><text x="58" y="190" fill="#555">Bun cache</text><text x="620" y="190" fill="#555" text-anchor="end">394 MB</text><text x="706" y="190" fill="#555" text-anchor="end">n/a</text><text x="785" y="190" fill="#555" text-anchor="end">1</text><rect x="813" y="178" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="190" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r05"><text x="20" y="210" fill="#555">5</text><text x="58" y="210" fill="#555">Local workspace build caches</text><text x="620" y="210" fill="#555" text-anchor="end">0 B</text><text x="706" y="210" fill="#555" text-anchor="end">n/a</text><text x="785" y="210" fill="#555" text-anchor="end">0</text><rect x="813" y="198" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="210" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r06"><text x="20" y="230" fill="#555">6</text><text x="58" y="230" fill="#555">VS Code caches</text><text x="620" y="230" fill="#555" text-anchor="end">196 MB</text><text x="706" y="230" fill="#555" text-anchor="end">n/a</text><text x="785" y="230" fill="#555" text-anchor="end">4</text><rect x="813" y="218" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="230" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r07"><text x="20" y="250" fill="#555">7</text><text x="58" y="250" fill="#555">Browser caches</text><text x="620" y="250" fill="#555" text-anchor="end">4.54 GB</text><text x="706" y="250" fill="#555" text-anchor="end">n/a</text><text x="785" y="250" fill="#555" text-anchor="end">3</text><rect x="813" y="238" width="58" height="16" rx="2" fill="#7a7a00"/><text x="842" y="250" fill="#ffff00" font-weight="bold" text-anchor="middle" font-size="11">WARN</text></g>
+    <g class="r08"><text x="20" y="270" fill="#555">8</text><text x="58" y="270" fill="#555">OS temp directory</text><text x="620" y="270" fill="#555" text-anchor="end">27.5 MB</text><text x="706" y="270" fill="#555" text-anchor="end">n/a</text><text x="785" y="270" fill="#555" text-anchor="end">1</text><rect x="813" y="258" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="270" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r09"><text x="20" y="290" fill="#555">9</text><text x="58" y="290" fill="#555">pip cache</text><text x="620" y="290" fill="#555" text-anchor="end">0 B</text><text x="706" y="290" fill="#555" text-anchor="end">n/a</text><text x="785" y="290" fill="#555" text-anchor="end">1</text><rect x="813" y="278" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="290" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r10"><text x="20" y="310" fill="#fff">10</text><text x="58" y="310" fill="#fff">Gradle cache</text><text x="620" y="310" fill="#fff" text-anchor="end">5.53 GB</text><text x="706" y="310" fill="#888" text-anchor="end">n/a</text><text x="785" y="310" fill="#888" text-anchor="end">1</text><rect x="813" y="298" width="58" height="16" rx="2" fill="#7a7a00"/><text x="842" y="310" fill="#ffff00" font-weight="bold" text-anchor="middle" font-size="11">WARN</text></g>
+    <g class="r11"><text x="20" y="330" fill="#555">11</text><text x="58" y="330" fill="#555">Cargo cache</text><text x="620" y="330" fill="#555" text-anchor="end">0 B</text><text x="706" y="330" fill="#555" text-anchor="end">n/a</text><text x="785" y="330" fill="#555" text-anchor="end">2</text><rect x="813" y="318" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="330" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r12"><text x="20" y="350" fill="#555">12</text><text x="58" y="350" fill="#555">Homebrew cache</text><text x="620" y="350" fill="#555" text-anchor="end">75.8 MB</text><text x="706" y="350" fill="#555" text-anchor="end">n/a</text><text x="785" y="350" fill="#555" text-anchor="end">2</text><rect x="813" y="338" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="350" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r13"><text x="20" y="370" fill="#555">13</text><text x="58" y="370" fill="#555">Ruby Gems cache</text><text x="620" y="370" fill="#555" text-anchor="end">0 B</text><text x="706" y="370" fill="#555" text-anchor="end">n/a</text><text x="785" y="370" fill="#555" text-anchor="end">1</text><rect x="813" y="358" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="370" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r14"><text x="20" y="390" fill="#555">14</text><text x="58" y="390" fill="#555">Go module cache</text><text x="620" y="390" fill="#555" text-anchor="end">0 B</text><text x="706" y="390" fill="#555" text-anchor="end">n/a</text><text x="785" y="390" fill="#555" text-anchor="end">1</text><rect x="813" y="378" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="390" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r15"><text x="20" y="410" fill="#555">15</text><text x="58" y="410" fill="#555">Maven cache</text><text x="620" y="410" fill="#555" text-anchor="end">436 MB</text><text x="706" y="410" fill="#555" text-anchor="end">n/a</text><text x="785" y="410" fill="#555" text-anchor="end">1</text><rect x="813" y="398" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="410" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+    <g class="r16"><text x="20" y="430" fill="#555">16</text><text x="58" y="430" fill="#555">Composer cache</text><text x="620" y="430" fill="#555" text-anchor="end">0 B</text><text x="706" y="430" fill="#555" text-anchor="end">n/a</text><text x="785" y="430" fill="#555" text-anchor="end">1</text><rect x="813" y="418" width="58" height="16" rx="2" fill="#005500"/><text x="842" y="430" fill="#00ff00" font-weight="bold" text-anchor="middle" font-size="11">SAFE</text></g>
+  </g>
+
+  <text x="20" y="450" fill="#444" font-size="13" class="rmore">↓ 4 more below...</text>
+  <line x1="20" y1="460" x2="950" y2="460" stroke="#2a2a2a" stroke-width="1" class="ftr" style="opacity:0"/>
+
+  <g class="ftr" font-size="13">
+    <g class="dp1">
+      <text x="20" y="478" fill="#fff" font-weight="bold">npm cache <tspan fill="#555">[npm]</tspan></text>
+      <text x="20" y="496" fill="#555">Size: <tspan fill="#e3b341">836 MB</tspan>   Files: n/a   Paths: 1   Missing: 0</text>
+    </g>
+    <g class="dp3">
+      <text x="20" y="478" fill="#fff" font-weight="bold">pnpm store <tspan fill="#555">[pnpm]</tspan></text>
+      <text x="20" y="496" fill="#555">Size: <tspan fill="#e3b341">556 MB</tspan>   Files: n/a   Paths: 2   Missing: 0</text>
+    </g>
+    <g class="dp10">
+      <text x="20" y="478" fill="#fff" font-weight="bold">Gradle cache <tspan fill="#555">[gradle]</tspan></text>
+      <text x="20" y="496" fill="#555">Size: <tspan fill="#f0883e" font-weight="bold">5.53 GB</tspan>   Files: n/a   Paths: 1   Missing: 0</text>
+    </g>
+    <line x1="20" y1="506" x2="950" y2="506" stroke="#2a2a2a" stroke-width="1"/>
+    <text x="20" y="526" fill="#fff" font-size="13"><tspan font-weight="bold">Total:</tspan> 20 targets · 12.5 GB</text>
+    <text x="20" y="548" fill="#444" font-size="13">Controls:   ↑/↓  Navigate   Space  Select   Enter  Clean selected   Q  Quit</text>
+  </g>
+
+  <text x="20" y="548" fill="#00d7ff" font-size="13" class="hint">▶  Press Enter to clean selected caches…</text>
+</g>
+
+<!-- ══ PHASE 3: cleaning spinner ══ -->
+<g id="phase3" fill="#e6edf3">
+  <text x="20" y="72" fill="#3fb950" font-size="14">❯</text>
+  <text x="36" y="72" fill="#e6edf3" font-size="14" font-weight="bold">cachenuke clean</text>
+  <text x="20" y="96" font-size="14" class="cs0">⠋ Cleaning selected caches</text>
+  <text x="20" y="96" font-size="14" class="cs1">⠙ Cleaning selected caches</text>
+  <text x="20" y="96" font-size="14" class="cs2">⠹ Cleaning selected caches</text>
+  <text x="20" y="96" font-size="14" class="cs3">⠸ Cleaning selected caches</text>
+  <text x="20" y="96" font-size="14" class="cs4">⠼ Cleaning selected caches</text>
+  <text x="20" y="96" font-size="14" class="cs5">⠴ Cleaning selected caches</text>
+  <text x="20" y="96" font-size="14" class="cs6">⠦ Cleaning selected caches</text>
+  <text x="20" y="96" font-size="14" class="cs7">⠧ Cleaning selected caches</text>
+  <text x="20" y="116" fill="#555" font-size="13">  npm cache · pnpm store · Gradle cache</text>
+</g>
+
+<!-- ══ PHASE 4: done results ══ -->
+<g id="phase4" font-size="13">
+  <text x="20" y="58" fill="#ffffff" font-size="15" font-weight="bold">CacheNuke — Clean Complete</text>
+  <text x="20" y="76" fill="#aaaaaa" font-size="13">3 caches cleaned successfully.</text>
+  <line x1="20" y1="90" x2="950" y2="90" stroke="#2a2a2a" stroke-width="1"/>
+  <g class="done-r1">
+    <text x="20" y="112" fill="#3fb950">✓</text>
+    <text x="42" y="112" fill="#ffffff" font-weight="bold">npm cache</text>
+    <text x="700" y="112" fill="#555" text-anchor="end">Freed</text>
+    <text x="840" y="112" fill="#3fb950" font-weight="bold" text-anchor="end">836 MB</text>
+  </g>
+  <g class="done-r2">
+    <text x="20" y="132" fill="#3fb950">✓</text>
+    <text x="42" y="132" fill="#ffffff">pnpm store</text>
+    <text x="700" y="132" fill="#555" text-anchor="end">Freed</text>
+    <text x="840" y="132" fill="#3fb950" font-weight="bold" text-anchor="end">556 MB</text>
+  </g>
+  <g class="done-r3">
+    <text x="20" y="152" fill="#3fb950">✓</text>
+    <text x="42" y="152" fill="#ffffff">Gradle cache</text>
+    <text x="700" y="152" fill="#555" text-anchor="end">Freed</text>
+    <text x="840" y="152" fill="#f0883e" font-weight="bold" text-anchor="end">5.53 GB</text>
+  </g>
+  <g class="done-sum">
+    <line x1="20" y1="166" x2="950" y2="166" stroke="#2a2a2a" stroke-width="1"/>
+    <text x="20" y="190" fill="#fff" font-size="14"><tspan font-weight="bold">Total freed: </tspan><tspan fill="#3fb950" font-weight="bold" font-size="16">6.89 GB</tspan></text>
+    <text x="20" y="214" fill="#555" font-size="12">Run `cachenuke scan` again to verify.</text>
+  </g>
+</g>
+
+
+</svg>

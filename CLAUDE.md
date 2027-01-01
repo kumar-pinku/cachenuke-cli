@@ -10,17 +10,15 @@ src/
 ├── core.ts          # Target definitions, scan/clean logic
 ├── config.ts        # Config loading & validation
 ├── interactive.ts   # Interactive UI (keyboard nav, alternate screen)
-├── progressive.ts   # Progressive scan display
 └── ui.ts            # UI primitives (colors, spinners)
 ```
 
 ## Key Modules
 
-**core.ts** - Business logic for scanning and cleaning cache targets
+**core.ts** - Business logic for scanning and cleaning cache targets; all I/O runs concurrently via `pLimit`
 **cli.ts** - Command routing, option parsing, output formatting
 **config.ts** - JSON config file discovery and validation
 **interactive.ts** - Full-screen terminal UI with viewport scrolling
-**progressive.ts** - Real-time scan progress with animated spinners
 **ui.ts** - Color functions, symbols, and formatters
 
 ## Development Setup
@@ -87,16 +85,6 @@ cachenuke --help
   linux: [withHome(context, "path")],
   win32: [withAppData(context, "path") ?? null],
 })
-```
-
-**Progressive scanning:**
-```typescript
-const display = new ProgressiveDisplay({ enabled: true, targetCount: 5 });
-display.start();
-const report = await scanTargets(targets, {
-  onTargetScanned: (target) => display.addTarget(target),
-});
-display.complete(report.targets.length, report.totals.bytes, elapsed);
 ```
 
 ## Interactive Mode Implementation
